@@ -2,12 +2,12 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { it, expect } from 'vitest';
 import { PreferencesProvider, useLocale } from './preferences';
 function Probe() {
-  const { t, update, date, count } = useLocale();
+  const { t, update, date, number } = useLocale();
   return (
     <>
       <button onClick={() => update({ language: 'fa', theme: 'dark' })}>{t('settings')}</button>
       <span>{date('2026-11-16')}</span>
-      <span>{count(2)}</span>
+      <span>{number(2)}</span>
     </>
   );
 }

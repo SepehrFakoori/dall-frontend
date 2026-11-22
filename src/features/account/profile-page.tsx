@@ -1,12 +1,7 @@
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Icon } from '../../shared/icon';
-import {
-  displayName,
-  profileSchema,
-  type Account,
-  type ProfileInput,
-} from '../../shared/account-api';
+import { displayName, profileSchema, type Account, type ProfileInput } from '../../shared/account';
 import { useSession } from '../../shared/session';
 import { UnsavedChanges } from '../../shared/unsaved-changes';
 import { useLocale } from '../../shared/preferences';
@@ -46,7 +41,7 @@ function Profile({ user }: { user: Account }) {
     <>
       <PageHeader title={t('myAccount')} description={t('accountIntro')} />
       <form
-        className="member-form"
+        className="workspace-form"
         noValidate
         onSubmit={handleSubmit(async (values) => {
           try {

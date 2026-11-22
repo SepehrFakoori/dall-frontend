@@ -5,9 +5,9 @@ import { signIn } from './sign-in';
 test('requires credentials, returns to the requested URL, and ends the session on sign-out', async ({
   page,
 }) => {
-  await page.goto('/members?status=active');
+  await page.goto('/finance/checks/received');
   await expect(page).toHaveURL('/login');
-  await expect(page.getByRole('link', { name: 'Members' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Received checks' })).toHaveCount(0);
   await page.getByLabel('Username', { exact: true }).fill('demo');
   const password = page.getByLabel('Password', { exact: true });
   await password.fill('wrong');
@@ -17,15 +17,19 @@ test('requires credentials, returns to the requested URL, and ends the session o
   await page.getByRole('button', { name: 'Show password' }).click();
   await expect(password).toHaveAttribute('type', 'text');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page).toHaveURL('/members?status=active');
+  await expect(page).toHaveURL('/finance/checks/received');
   await page.getByRole('link', { name: 'My account' }).click();
   await page.getByLabel('First name').fill('نیلوفر');
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   const discardDialog = page.getByRole('alertdialog');
   await expect(discardDialog).toBeVisible();
   await discardDialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(discardDialog).toBeHidden();
   await expect(page.getByLabel('First name')).toHaveValue('نیلوفر');
-  await page.getByLabel('Last name').fill('Rezaei');
+  const lastName = page.getByLabel('Last name');
+  await lastName.click();
+  await lastName.fill('Rezaei');
+  await expect(lastName).toHaveValue('Rezaei');
   await page.getByLabel('Email address').fill('invalid');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByLabel('Email address')).toHaveAttribute('aria-invalid', 'true');
@@ -98,20 +102,10 @@ for (const width of [390, 1440]) {
     expect(await directionOf(page.getByRole('menu'))).toBe('rtl');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'انصراف', exact: true }).click();
-    await page.goto('/components');
-    const general = page.getByRole('tab', { name: 'عمومی' });
-    await general.focus();
-    await general.press('ArrowLeft');
-    await expect(page.getByRole('tab').nth(1)).toBeFocused();
     await page.goto('/settings');
     await page.getByRole('combobox', { name: 'زبان رابط' }).selectOption('en');
     await page.goto('/account');
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-    await page.goto('/components');
-    const englishTab = page.getByRole('tab', { name: 'General' });
-    await englishTab.focus();
-    await englishTab.press('ArrowRight');
-    await expect(page.getByRole('tab').nth(1)).toBeFocused();
   });
 }

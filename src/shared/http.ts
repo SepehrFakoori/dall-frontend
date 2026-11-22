@@ -1,14 +1,17 @@
 export class ApiError extends Error {
   constructor(
     public code:
-      'network' | 'unauthorized' | 'forbidden' | 'unavailable' | 'notFoundMember' | 'duplicate',
+      'network' | 'unauthorized' | 'forbidden' | 'notFound' | 'invalidRequest' | 'recordInUse',
     public status = 0,
     public fields: Record<string, string> = {},
   ) {
     super(code);
   }
 }
-export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function request<T>(
+  path: string,
+  { responseType = 'json', ...options }: RequestInit & { responseType?: 'json' | 'empty' } = {},
+): Promise<T> {
   const csrf = document.cookie
     .split('; ')
     .find((part) => part.startsWith('csrftoken='))
@@ -37,12 +40,23 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
           ? 'unauthorized'
           : response.status === 403
             ? 'forbidden'
-            : 'network',
+            : response.status === 404
+              ? 'notFound'
+              : response.status === 400
+                ? 'invalidRequest'
+                : 'network',
         response.status,
-        body?.fields ?? {},
+        Object.fromEntries(
+          Object.keys(body?.fields ?? (body && typeof body === 'object' ? body : {})).map((key) => [
+            key,
+            'invalidRequest',
+          ]),
+        ),
       );
     }
-    return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+    return response.status === 204 || responseType === 'empty'
+      ? (undefined as T)
+      : ((await response.json()) as T);
   } catch (error) {
     if (error instanceof ApiError || (error instanceof DOMException && error.name === 'AbortError'))
       throw error;

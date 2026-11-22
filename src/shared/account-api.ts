@@ -1,68 +1,26 @@
 import { z } from 'zod';
+import type { Account, ProfileInput } from './account';
 import { ApiError, request } from './http';
+import {
+  authenticatedRequest,
+  beginJwtSession,
+  clearJwtSession,
+  endJwtSession,
+  hasJwtSession,
+  jwtMode,
+} from './jwt';
 
-export const profileSchema = z.object({
-  first_name: z.string().trim().max(150, 'nameTooLong'),
-  last_name: z.string().trim().max(150, 'nameTooLong'),
-  email: z
-    .string()
-    .trim()
-    .max(254, 'invalidEmail')
-    .pipe(z.union([z.literal(''), z.email({ error: 'invalidEmail' })], { error: 'invalidEmail' })),
-});
-export type ProfileInput = z.infer<typeof profileSchema>;
-export type Account = ProfileInput & { id: string; username: string };
+export const demoMode = import.meta.env.VITE_API_MODE === 'mock';
 type Credentials = { username: string; password: string };
 type SessionResponse = { user: Account };
-export const displayName = (user: Account) =>
-  [user.first_name, user.last_name].filter(Boolean).join(' ') || user.username;
 
-export const demoMode = (import.meta.env.VITE_API_MODE || 'mock') === 'mock';
-export const demoCredentials = { username: 'demo', password: 'Dall-Demo-2026' };
-const demoSession = 'dall.demo.signed-in';
-const demoProfile = 'dall.demo.profile.v1';
-const seedProfile: ProfileInput = {
-  first_name: 'Demo',
-  last_name: 'Admin',
-  email: 'demo@example.com',
-};
-function sampleAccount(): Account {
-  let profile = seedProfile;
-  try {
-    const saved = profileSchema.safeParse(JSON.parse(localStorage.getItem(demoProfile) || 'null'));
-    if (saved.success) profile = saved.data;
-  } catch {
-    /* A damaged sample profile can be replaced on the next save. */
-  }
-  return { ...profile, id: 'sample', username: demoCredentials.username };
-}
-
-interface AccountApi {
+export interface AccountApi {
   current(signal?: AbortSignal): Promise<Account | null>;
   signIn(credentials: Credentials): Promise<Account>;
   signOut(): Promise<void>;
   save(profile: ProfileInput): Promise<Account>;
 }
 
-const demoApi: AccountApi = {
-  async current() {
-    return sessionStorage.getItem(demoSession) === 'yes' ? sampleAccount() : null;
-  },
-  async signIn({ username, password }) {
-    if (username !== demoCredentials.username || password !== demoCredentials.password)
-      throw new ApiError('unauthorized', 401);
-    sessionStorage.setItem(demoSession, 'yes');
-    return sampleAccount();
-  },
-  async signOut() {
-    sessionStorage.removeItem(demoSession);
-  },
-  async save(values) {
-    if (sessionStorage.getItem(demoSession) !== 'yes') throw new ApiError('unauthorized', 401);
-    localStorage.setItem(demoProfile, JSON.stringify(profileSchema.parse(values)));
-    return sampleAccount();
-  },
-};
 const djangoApi: AccountApi = {
   async current(signal) {
     try {
@@ -92,4 +50,57 @@ const djangoApi: AccountApi = {
     ).user;
   },
 };
-export const accountApi = demoMode ? demoApi : djangoApi;
+const userSchema = z.object({
+  id: z.int().transform(String),
+  username: z.string(),
+  first_name: z.string(),
+  last_name: z.string(),
+  email: z.string().default(''),
+  workspace_access: z.unknown().optional(),
+});
+
+async function jwtUser(options?: RequestInit): Promise<Account> {
+  return userSchema.parse(await authenticatedRequest<unknown>('/users/me/', options));
+}
+
+const jwtApi: AccountApi = {
+  async current(signal) {
+    if (!hasJwtSession()) return null;
+    try {
+      return await jwtUser({ signal });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        clearJwtSession();
+        return null;
+      }
+      throw error;
+    }
+  },
+  async signIn(credentials) {
+    await beginJwtSession(credentials);
+    try {
+      return await jwtUser();
+    } catch (error) {
+      clearJwtSession();
+      throw error;
+    }
+  },
+  signOut: endJwtSession,
+  save(values) {
+    return jwtUser({ method: 'PATCH', body: JSON.stringify(values) });
+  },
+};
+
+const loadDemoAccount = () => import('../features/account/demo-api').then(({ demoApi }) => demoApi);
+
+export const accountApi: AccountApi =
+  import.meta.env.VITE_API_MODE === 'mock'
+    ? {
+        current: async () => (await loadDemoAccount()).current(),
+        signIn: async (credentials) => (await loadDemoAccount()).signIn(credentials),
+        signOut: async () => (await loadDemoAccount()).signOut(),
+        save: async (profile) => (await loadDemoAccount()).save(profile),
+      }
+    : jwtMode
+      ? jwtApi
+      : djangoApi;

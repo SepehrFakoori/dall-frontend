@@ -1,0 +1,15 @@
+name: dall-frontend-production
+
+services:
+  frontend:
+    build:
+      context: .
+      target: runtime
+      args:
+        FRONTEND_ENV: production
+        BACKEND_BASE_URL: ${DALL_PROD_BACKEND_BASE_URL:-}
+        VITE_API_URL: ${DALL_PROD_API_PATH:-/api}
+        VITE_API_MODE: ${DALL_PROD_API_MODE:-jwt}
+    ports:
+      - '${DALL_PROD_BIND:-127.0.0.1}:${DALL_PROD_PORT:-8080}:8080'
+    restart: unless-stopped

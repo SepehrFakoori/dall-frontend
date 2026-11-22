@@ -1,4 +1,21 @@
-# Verification — 16 November 2026
+# Workspace verification
+
+## Compose and architecture review
+
+- Built the three Compose environments with the shared Dockerfile. All three ran concurrently, passed their health checks, and served a deep link. Stopping staging left development and production available. Staging and production served cacheable build assets and used their respective Nginx upstreams.
+- Compose Watch synced a new public asset without a rebuild. The development proxy preserved the configured upstream path prefix and query string when forwarding to a local test backend.
+- The production assets excluded the demo account credentials and fixtures. Staging and production rejected mock authentication settings.
+- TypeScript, ESLint, Prettier, 15 unit tests, and 16 Chrome workflows passed. The browser suite exercised the active workspace routes in English and Persian, in both themes and at mobile and desktop widths. Connected workflows used intercepted API responses. The Windows sandbox required manual shutdown of Playwright's Vite processes before the runner reported its results.
+
+## Earlier verification
+
+The production build, TypeScript, ESLint, 15 unit tests, and 13 Chrome workflows passed. Connected finance checks cover bank CRUD, bearer token refresh, check type and status setup, direction-based registers, check details, and check creation, update, and deletion. Browser tests also cover Solar Hijri entry, exact Rial/Toman conversion, and the HR and department permission workflows. The local Vite proxy smoke test verified forwarding for all four Finance resource paths and the bearer header, including an API base with a path prefix.
+
+Finance integration was verified against intercepted responses based on the updated DEV OpenAPI file. The local backend did not respond during verification. The ZIP contains the frontend source, dependency lockfile, sample environment configuration, and local setup instructions. Live People and Permissions administration requires the versioned contract in the README.
+
+## Frontend foundation verification — 16 November 2026
+
+The following results predate the Finance refactor.
 
 Executed locally with Node 24.22.1 and pnpm 11.25.0.
 

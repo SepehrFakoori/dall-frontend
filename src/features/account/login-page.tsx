@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useForm } from 'react-hook-form';
 import { Icon } from '../../shared/icon';
-import { demoCredentials, demoMode } from '../../shared/account-api';
+import { demoPassword, demoUsernames } from './demo-credentials';
 import { ApiError } from '../../shared/http';
 import { useLocale } from '../../shared/preferences';
 import { useSession } from '../../shared/session';
 import { Button, Field } from '../../shared/ui';
 
 function destination(from: unknown) {
-  const home = demoMode ? '/' : '/account';
+  const home = '/';
   if (typeof from !== 'string' || !from.startsWith('/')) return home;
   try {
     const url = new URL(from, window.location.origin);
@@ -131,20 +131,20 @@ export function Component() {
               </Button>
             </fieldset>
           </form>
-          {demoMode && (
+          {import.meta.env.VITE_API_MODE === 'mock' && (
             <aside className="sample-login">
               <h2>{t('sampleAccount')}</h2>
               <dl>
                 <div>
                   <dt>{t('username')}</dt>
                   <dd>
-                    <bdi dir="ltr">{demoCredentials.username}</bdi>
+                    <bdi dir="ltr">{demoUsernames.join(', ')}</bdi>
                   </dd>
                 </div>
                 <div>
                   <dt>{t('password')}</dt>
                   <dd>
-                    <bdi dir="ltr">{demoCredentials.password}</bdi>
+                    <bdi dir="ltr">{demoPassword}</bdi>
                   </dd>
                 </div>
               </dl>

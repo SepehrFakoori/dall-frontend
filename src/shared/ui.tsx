@@ -6,12 +6,10 @@ import {
   type ButtonHTMLAttributes,
   type ReactNode,
 } from 'react';
-import { AlertDialog, Dialog, Direction, DropdownMenu, Tooltip, Tabs, Popover } from 'radix-ui';
+import { AlertDialog, Dialog, DropdownMenu } from 'radix-ui';
 import { Icon } from './icon';
 import { useLocale } from './preferences';
-import type { MessageKey } from './i18n/messages';
 import { ApiError } from './http';
-export { Tabs, Popover };
 export function Button({
   variant = 'primary',
   loading,
@@ -75,15 +73,6 @@ export function Field({
     </div>
   );
 }
-export function Badge({ status }: { status: 'active' | 'inactive' }) {
-  const { t } = useLocale();
-  return (
-    <span className={`badge ${status}`}>
-      <span aria-hidden="true" className="status-dot" />
-      {t(status)}
-    </span>
-  );
-}
 export function Avatar({ name, small = false }: { name: string; small?: boolean }) {
   return (
     <span aria-hidden="true" className={`avatar ${small ? 'small' : ''}`}>
@@ -143,39 +132,6 @@ export function ErrorState({ error, retry }: { error?: unknown; retry?: () => vo
         </Button>
       )}
     </div>
-  );
-}
-export function Empty({ filtered, action }: { filtered?: boolean; action?: ReactNode }) {
-  const { t } = useLocale();
-  return (
-    <div className="state">
-      <span className="empty-icon">
-        <Icon name="profile-2user" />
-      </span>
-      <h2>{t(filtered ? 'noResults' : 'empty')}</h2>
-      <p className="muted">{t(filtered ? 'noResultsHint' : 'emptyHint')}</p>
-      {action}
-    </div>
-  );
-}
-export function Help({ children }: { children: ReactNode }) {
-  return (
-    <Tooltip.Provider delayDuration={200}>
-      <Tooltip.Root>
-        <Tooltip.Trigger asChild>
-          <button className="icon-button" type="button">
-            <Icon name="message-question" size={16} />
-            <span className="sr-only">{children}</span>
-          </button>
-        </Tooltip.Trigger>
-        <Tooltip.Portal>
-          <Tooltip.Content className="tooltip" sideOffset={6}>
-            {children}
-            <Tooltip.Arrow />
-          </Tooltip.Content>
-        </Tooltip.Portal>
-      </Tooltip.Root>
-    </Tooltip.Provider>
   );
 }
 export function ActionMenu({
@@ -332,65 +288,3 @@ function Dismiss({ onClick }: { onClick: () => void }) {
   );
 }
 export const useNotify = () => useContext(Notice);
-export function Combobox({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: { value: string; label: string }[];
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const id = useId();
-  const dir = Direction.useDirection();
-  return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild>
-        <button id={id} type="button" className="control combo" aria-label={label}>
-          {options.find((o) => o.value === value)?.label || label}
-          <Icon name="arrow-down-1" size={16} />
-        </button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content dir={dir} className="menu combo-menu" align="start" sideOffset={5}>
-          <label className="search-box">
-            <Icon name="search-normal-1" size={16} />
-            <input
-              dir="auto"
-              aria-label={label}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-          <div className="combo-options">
-            {options
-              .filter((o) => o.label.toLowerCase().includes(query.toLowerCase()))
-              .map((o) => (
-                <button
-                  type="button"
-                  key={o.value}
-                  aria-pressed={o.value === value}
-                  onClick={() => {
-                    onChange(o.value);
-                    setOpen(false);
-                    setQuery('');
-                  }}
-                >
-                  {o.label}
-                  {o.value === value && <Icon name="tick-circle" size={15} />}
-                </button>
-              ))}
-          </div>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  );
-}
-export function TranslationError({ message }: { message?: string }) {
-  const { t } = useLocale();
-  return message ? <>{t(message as MessageKey)}</> : null;
-}

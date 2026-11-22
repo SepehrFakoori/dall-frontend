@@ -1,28 +1,58 @@
-import { createBrowserRouter, Link, Navigate, useLocation, useRouteError } from 'react-router';
+import {
+  createBrowserRouter,
+  Link,
+  Navigate,
+  Outlet,
+  useLocation,
+  useRouteError,
+} from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Shell } from './shell';
+import { AmountPreferenceProvider } from '../shared/amount-preference';
 import { useLocale } from '../shared/preferences';
 import { ErrorState, Loading, NotificationProvider } from '../shared/ui';
 import { useEffect, useState } from 'react';
 import { ApiError, reportError } from '../shared/http';
 import { useSession } from '../shared/session';
-import { demoMode } from '../shared/account-api';
+import { banksPath, checksPath } from '../features/finance/routes';
+import { useWorkspaceAccess } from '../shared/use-workspace-access';
+import type { Permission } from '../shared/workspace-access';
 
 function PrivateWorkspace() {
-  const { user } = useSession();
+  const { user, signedOut } = useSession();
   const location = useLocation();
   if (!user)
     return (
       <Navigate
         replace
         to="/login"
-        state={{ from: location.pathname + location.search + location.hash }}
+        state={signedOut ? null : { from: location.pathname + location.search + location.hash }}
       />
     );
-  if (!demoMode && location.pathname === '/') return <Navigate replace to="/account" />;
-  return <Workspace key={user.id} />;
+  return <Workspace key={user.id} accountId={user.id} />;
 }
-function Workspace() {
+function FinanceHome() {
+  const { can } = useWorkspaceAccess();
+  return (
+    <Navigate
+      replace
+      to={
+        can('finance.bank.read')
+          ? banksPath
+          : can('finance.check.read')
+            ? checksPath('received')
+            : '/'
+      }
+    />
+  );
+}
+function Guard({ allow }: { allow: Permission | 'people' | 'permissions' }) {
+  const { can, people, managePermissions } = useWorkspaceAccess();
+  const allowed =
+    allow === 'people' ? people : allow === 'permissions' ? managePermissions : can(allow);
+  return allowed ? <Outlet /> : <ErrorState error={new ApiError('forbidden', 403)} />;
+}
+function Workspace({ accountId }: { accountId: string }) {
   // Discard the workspace cache and its notifications when the account changes.
   const [client] = useState(
     () =>
@@ -40,7 +70,9 @@ function Workspace() {
   return (
     <QueryClientProvider client={client}>
       <NotificationProvider>
-        <Shell />
+        <AmountPreferenceProvider accountId={accountId}>
+          <Shell />
+        </AmountPreferenceProvider>
       </NotificationProvider>
     </QueryClientProvider>
   );
@@ -78,16 +110,93 @@ export const router = createBrowserRouter([
     HydrateFallback: Loading,
     ErrorBoundary: RouteError,
     children: [
-      { index: true, lazy: () => import('../features/overview/page') },
+      { index: true, lazy: () => import('./dashboard') },
       { path: 'account', lazy: () => import('../features/account/profile-page') },
-      { path: 'members', lazy: () => import('../features/members/list-page') },
-      { path: 'members/new', lazy: () => import('../features/members/form-page') },
-      { path: 'members/:id', lazy: () => import('../features/members/detail-page') },
-      { path: 'members/:id/edit', lazy: () => import('../features/members/form-page') },
       { path: 'settings', lazy: () => import('../features/settings/page') },
-      ...(import.meta.env.DEV
-        ? [{ path: 'components', lazy: () => import('../features/showcase/page') }]
-        : []),
+      { path: 'finance', Component: FinanceHome },
+      {
+        element: <Guard allow="people" />,
+        children: [
+          { path: 'people', lazy: () => import('../features/people/list-page') },
+          { path: 'people/new', lazy: () => import('../features/people/person-form') },
+          { path: 'people/:id/membership', lazy: () => import('../features/people/person-form') },
+        ],
+      },
+      {
+        element: <Guard allow="permissions" />,
+        children: [
+          {
+            path: 'permissions',
+            lazy: async () => ({
+              Component: (await import('../features/people/list-page')).PermissionsPage,
+            }),
+          },
+          { path: 'permissions/:id', lazy: () => import('../features/people/permissions-form') },
+        ],
+      },
+      {
+        element: <Guard allow="finance.bank.read" />,
+        children: [
+          { path: 'finance/bank-accounts', lazy: () => import('../features/finance/banks-page') },
+          {
+            element: <Guard allow="finance.bank.write" />,
+            children: [
+              {
+                path: 'finance/bank-accounts/new',
+                lazy: () => import('../features/finance/bank-form'),
+              },
+              {
+                path: 'finance/bank-accounts/:id/edit',
+                lazy: () => import('../features/finance/bank-form'),
+              },
+            ],
+          },
+        ],
+      },
+      {
+        element: <Guard allow="finance.check.read" />,
+        children: [
+          {
+            path: 'finance/checks/:direction',
+            lazy: () => import('../features/finance/checks-page'),
+          },
+          {
+            path: 'finance/checks/:direction/:id',
+            lazy: async () => ({
+              Component: (await import('../features/finance/check-form')).Details,
+            }),
+          },
+          {
+            path: 'finance/check-options',
+            lazy: () => import('../features/finance/check-options'),
+          },
+          {
+            element: <Guard allow="finance.check.write" />,
+            children: [
+              {
+                path: 'finance/checks/:direction/new',
+                lazy: () => import('../features/finance/check-form'),
+              },
+              {
+                path: 'finance/checks/:direction/:id/edit',
+                lazy: () => import('../features/finance/check-form'),
+              },
+              {
+                path: 'finance/check-options/:catalog/new',
+                lazy: async () => ({
+                  Component: (await import('../features/finance/check-options')).EditOption,
+                }),
+              },
+              {
+                path: 'finance/check-options/:catalog/:id/edit',
+                lazy: async () => ({
+                  Component: (await import('../features/finance/check-options')).EditOption,
+                }),
+              },
+            ],
+          },
+        ],
+      },
       { path: '*', Component: Missing },
     ],
   },

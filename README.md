@@ -1,97 +1,118 @@
-# Dall frontend foundation
+# Dall workspace
 
-A React/TypeScript workspace with username/password sign-in, an editable personal account, a sample member directory, preferences, and a development component library at `/components`.
+The React workspace includes role-based dashboards, user onboarding, department and team assignments, permission management, bank accounts, and separate registers for received and issued checks. The language switch persists the selection on the device and applies English LTR or Persian RTL across the interface.
 
-## Environments
+## Run with Docker Compose
 
-| Environment | Frontend configuration | Backend base URL          | Build command            |
-| ----------- | ---------------------- | ------------------------- | ------------------------ |
-| Development | `env/.env.dev`         | `http://localhost:8000`   | `pnpm build:development` |
-| Staging     | `env/.env.staging`     | `https://staging.dall.ir` | `pnpm build:staging`     |
-| Production  | `env/.env.prod`        | `https://api.dall.ir`     | `pnpm build:production`  |
+Run the command for your environment from the repository root. Each file uses the shared Dockerfile and defines its own Compose project, network, and host port. You can start or stop one environment independently, or run all three on the same machine.
 
-`pnpm dev` uses development. `pnpm build` defaults to production. After building, use `pnpm preview --mode staging` (or the corresponding mode) to preview that build. Use `pnpm demo` to run the standalone browser demo with username `demo` and password `Dall-Demo-2026`.
+| Environment | Start command                                              | Frontend                | Default API upstream               |
+| ----------- | ---------------------------------------------------------- | ----------------------- | ---------------------------------- |
+| Development | `docker compose -f compose.development.yaml up --build -d` | <http://127.0.0.1:5173> | `http://host.docker.internal:8000` |
+| Staging     | `docker compose -f compose.staging.yaml up --build -d`     | <http://127.0.0.1:8081> | `https://staging.dall.ir`          |
+| Production  | `docker compose -f compose.production.yaml up --build -d`  | <http://127.0.0.1:8080> | `https://api.dall.ir`              |
 
-The three addresses above are the defaults for clean checkouts. To override one, copy `env/.env.sample` to the corresponding filename and set `BACKEND_BASE_URL`. A process or CI variable takes precedence. Append a future backend path to this URL and rebuild. Git tracks only the public sample. Docker excludes the working env files. Client code receives only the API mount and adapter mode.
+Use the same `-f` flag with `logs -f`, `ps`, or `down`. For example, `docker compose -f compose.staging.yaml down` stops staging. The production and staging ports bind to loopback by default for use behind a reverse proxy on the host.
 
-The browser calls its own origin at `/api/`. Vite and the packaged Nginx configuration forward the suffix to the selected backend. For example, the staging build forwards `/api/auth/session/` to `https://staging.dall.ir/auth/session/`. The backend must trust its frontend's HTTPS origin for CSRF-protected writes. For a static host, configure its gateway to forward the same path and send API requests there before applying the SPA fallback. Each build writes the corresponding Nginx location to `dist/api-location.conf`.
+Development runs Vite. For hot reload, run `docker compose -f compose.development.yaml up --build --watch`. Staging and production serve optimized assets through Nginx and keep API requests on the frontend origin. Each environment expects its own reachable Dall backend. [Docker Compose Watch](https://docs.docker.com/compose/how-tos/file-watch/)
 
-## Local development
+For overrides, copy `.env.example` to `.env` or pass an edited copy via `docker compose --env-file <path> -f <compose-file> up --build -d`. The `DALL_DEV_`, `DALL_STAGING_`, and `DALL_PROD_` prefixes identify the environment affected by each setting. Replace legacy `FRONTEND_PORT` and `BACKEND_BASE_URL` Compose settings with the corresponding prefixed keys. Use `*_API_MODE=django` for Django session authentication and rebuild staging or production after an API setting changes.
 
-Use Node 24 and pnpm 11.25.0. From `frontend/`:
+For a development walkthrough without a backend, set `DALL_DEV_API_MODE=mock`, or build the standalone demo image. Sign in with one of the [sample accounts](#sample-accounts).
 
 ```sh
+docker build --build-arg FRONTEND_ENV=demo -t dall-frontend:demo .
+docker run --rm -p 127.0.0.1:8080:8080 dall-frontend:demo
+```
+
+## Run with your backend
+
+1. Start your Dall backend. The frontend defaults to `http://127.0.0.1:8000`.
+2. Open PowerShell in the extracted frontend folder. Use Node.js 24 and pnpm 11.25.0. If needed, install pnpm with `npm install --global pnpm@11.25.0`.
+3. Install dependencies and start the frontend.
+
+```powershell
 pnpm install --frozen-lockfile
 pnpm dev
+```
+
+Open the address printed by Vite, usually `http://127.0.0.1:5173`, and sign in with an account from your backend. For a backend at another address or under a URL prefix, run `Copy-Item env/.env.sample env/.env.dev`, then uncomment and set `BACKEND_BASE_URL` before starting Vite.
+
+## Frontend architecture
+
+- `src/app` owns routing, the workspace shell, and role-based navigation. Route modules load on demand. The signed-in workspace has an account-scoped React Query cache for feature data.
+- `src/features` owns the account, People, Finance, and Settings screens. People and Finance keep their API adapters, input schemas, and demo records beside their screens.
+- `src/shared` owns session handling, the HTTP client, reusable controls, and preferences. `src/styles/tokens.css` provides shared design tokens, and `src/shared/i18n` provides the English and Persian labels.
+- `config/api-proxy.ts` defines how Vite and Nginx forward same-origin API requests. The app selects the authentication adapter at startup. Staging and production build with JWT or Django authentication.
+
+## Date and time handling
+
+The calendar preference controls both display and date entry. Check due dates support Gregorian (Miladi) and Solar Hijri (Shamsi). The Shamsi field accepts Latin, Persian, and Arabic-Indic digits. The browser's native date picker is used for Gregorian dates.
+
+- **Date-only fields** such as check due dates use ISO `YYYY-MM-DD` on the wire and in demo storage. The client converts the selected calendar to its ISO equivalent on save. A time zone change leaves this date unchanged.
+- **Date-time fields** represent exact instants. `toUtcTimestamp` converts a local date and clock time in the selected calendar and time zone to a UTC timestamp ending in `Z`. Skipped and repeated local times at daylight-saving transitions return a validation failure. `formatApiTimestamp` converts an incoming timestamp with an explicit offset into the user's calendar and time zone. The Settings preview uses this path. The current Finance forms have no editable timestamp fields.
+
+Shared date conversion lives in `src/shared/date-time.ts` and uses the [Temporal polyfill](https://github.com/fullcalendar/temporal-polyfill/tree/main/polyfill). Check the calendar and time zone conversions using the tests in that directory.
+
+## Rial and toman amounts
+
+Choose **Rial** or **Toman** under **Settings → Currency**. The choice is saved for each signed-in account in this browser and applies to check lists, check forms, and the settings preview. Check amounts travel as rial decimal strings with up to 8 whole digits and 2 decimal places. One toman represents 10 rials, and exact conversion preserves up to 3 decimal places in toman. Persian and Arabic-Indic digits are accepted for entry. [Bundesbank exchange rate statistics](https://www.bundesbank.de/resource/blob/991446/a426de828c12534f30069276619a7d00/472B63F073F071307366337C94F8C870/2026-03-16-11-03-23-wechselkursstatistik-data.pdf)
+
+## Sample accounts
+
+For a standalone walkthrough, run `pnpm demo`. The sample accounts all use `Dall-Demo-2026`.
+
+| Username       | Dashboard                       |
+| -------------- | ------------------------------- |
+| `demo`         | Organization administrator      |
+| `hr-demo`      | HR                              |
+| `finance-demo` | Finance department chief        |
+| `member-demo`  | Finance member with view access |
+
+Use **Sign out** to switch roles while testing onboarding and grants in the same tab. The demo keeps test accounts, credential verifiers, and changes to their memberships and grants in memory until a full reload. Finance sample records are stored in the browser.
+
+## People and permission API
+
+The supplied DEV OpenAPI schema has department membership endpoints. It marks usernames read-only on user creation and supplies neither a creation password field nor an API for reading and updating grants. The frontend implements the following connected contract and uses it when the session supplies `workspace_access.version: 1`.
+
+- In `GET /users/me/` or the authenticated Django session user, supply `workspace_access` as defined in `src/shared/workspace-access.ts`. Roles select a dashboard. `permissions` and `manage_permissions` control which links and actions are available. An administrator or CEO maps to the `admin` dashboard.
+- `GET /organizations/{organizationId}/people/` returns the authorized roster, visible departments and teams, and assignable department IDs. Each member includes their organization and department grants and the grant codes the actor may change, as defined in `src/features/people/model.ts`.
+- `POST /organizations/{organizationId}/people/` accepts `username`, `password`, `department_id` and `team_id`. Create the account and its membership in one transaction. Return the member view.
+- `PATCH /organizations/{organizationId}/people/{memberId}/membership/` accepts `department_id` and `team_id` and returns the member view. Clear department grants when the department changes.
+- `PATCH /organizations/{organizationId}/people/{memberId}/permissions/` accepts the expected `department_id` and `changes`. Each change identifies the `organization` or `department` scope and includes `grant` and `revoke` arrays. Apply the set changes atomically and reject conflicting department updates. Return the member view.
+
+The backend must authorize the actor, organization, target membership, scope and each grant on every write. Department chiefs can delegate only permitted finance grants to members of their own department. HR onboarding and membership rights are organization grants. Passwords are write-only. The React route and action guards reflect server capabilities.
+
+## Finance API
+
+The bank account adapter implements list, retrieve, create, update and delete against `/finance/bank-accounts/`. The editable fields are `name`, `account_number` and `organization`. The organization picker loads `/organizations/`. The backend is responsible for organization scoping and finance permissions.
+
+The received and issued registers use `/finance/checks/` and `/finance/checks/{id}/` for list, detail, create, update and delete. The form sends `purpose`, `description`, `sayad_id`, `due_date`, `amount`, `drawer`, `payee`, `type`, and `status` as defined in the updated DEV schema. The `type` and `status` fields reference server IDs. The type's `received` or `issued` value selects the register.
+
+**Finance → Check setup** manages the records served by `/finance/checks-types/` and `/finance/checks-status/`. An empty installation needs at least one type and one status for each direction you intend to use. Check readers need access to both option lists. Banks and checks are independent records in the API.
+
+The DEV API uses bearer tokens from `POST /login/`, `POST /refresh/` and `POST /logout/`, and exposes the signed-in profile at `/users/me/`. Tokens stay in memory, so a full page reload requires signing in again. Deployments that expose the existing Django session endpoints can opt into `VITE_API_MODE=django`.
+
+## Vite environments outside Compose
+
+| Environment | Override file      | Default upstream          | Build                    |
+| ----------- | ------------------ | ------------------------- | ------------------------ |
+| Development | `env/.env.dev`     | `http://127.0.0.1:8000`   | `pnpm build:development` |
+| Staging     | `env/.env.staging` | `https://staging.dall.ir` | `pnpm build:staging`     |
+| Production  | `env/.env.prod`    | `https://api.dall.ir`     | `pnpm build:production`  |
+
+Copy `env/.env.sample` to the corresponding location to override a default. Process environment values take precedence. The same-origin API mount defaults to `/api`. Vite and the packaged Nginx server strip this mount when forwarding to the upstream. For example, `/api/finance/bank-accounts/` forwards to `/finance/bank-accounts/`. For a static host, configure the gateway to forward API requests before the SPA fallback. Use `pnpm preview --mode dev`, `pnpm preview --mode staging`, or `pnpm preview --mode prod` to preview the matching build.
+
+`docker build` uses production by default. To select staging, run `docker build --build-arg FRONTEND_ENV=staging -t dall-frontend .`. The container serves the app on port 8080.
+
+## Verification
+
+```sh
 pnpm typecheck
 pnpm lint
-pnpm format:check
 pnpm test
 pnpm test:e2e
 pnpm build
-pnpm preview
 ```
 
-Browser tests use an installed Google Chrome (`channel: chrome`). For CI, provision Chrome or change the project to bundled Chromium and run `pnpm exec playwright install chromium`. Test screenshots and traces are in ignored `test-results/`. Do not commit browser-local records or test artifacts.
-
-## Boundaries and dependencies
-
-- `src/app`: composition, nested data router, navigation, route errors. All feature pages are lazy chunks.
-- `src/features/members`: canonical schema, typed asynchronous demo adapter, query keys, list, form and detail. `overview` consumes this public query interface. `settings` contains regional controls and explicitly labeled demo tools.
-- `src/features/account` contains the sign-in and personal profile screens. `src/shared` provides the session context, account adapters, locale, UI primitives, and HTTP client.
-- `src/styles`: semantic tokens followed by component/layout rules. No global server-state store.
-
-React Router handles URLs, lazy routes, and unsaved navigation. TanStack Query owns fetched records and cache invalidation. React Hook Form and Zod handle form state and validation. Radix supplies focus-managed overlays and keyboard navigation. CSS tokens define the visual system. Install the versions pinned in `pnpm-lock.yaml` with a frozen lockfile.
-
-Official references checked during setup: [React releases](https://react.dev/community/versioning-policy), [Vite setup](https://vite.dev/guide/), [Router data mode](https://reactrouter.com/api/data-routers/createBrowserRouter), [Query](https://tanstack.com/query/latest/docs/framework/react/overview), [React Hook Form](https://react-hook-form.com/get-started), and [Radix Dialog](https://www.radix-ui.com/primitives/docs/components/dialog).
-
-## Extending the application
-
-1. Add a business feature under `src/features/<module>` with its own schema, API adapter, query keys and pages. Reuse shared primitives instead of importing another feature's internal components.
-2. Register a lazy child route in `src/app/router.tsx`, then a permission-aware navigation entry in `shell.tsx`. Guard direct routes as well as buttons. The server must independently authorize every read and write.
-3. Put reusable interaction primitives in `shared/ui.tsx` (split into focused files as this grows). `shared/data-table.tsx` supplies the named, keyboard-focusable native table scroll region. Keep business-specific table cells and forms in their feature. Use the member directory as the initial table pattern: labeled selection, stable IDs, row actions, responsive scroll and pagination. Avoid abstracting a domain framework prematurely.
-4. Add every UI message to `shared/i18n/messages.ts`. Persian is a complete typed dictionary; English is the fallback. `t()` interpolates named placeholders; `count()` uses `Intl.PluralRules`. Entity content is not translated. Use `<bdi>` or `dir="ltr"` for mixed-direction identifiers, emails and telephone numbers.
-
-## Visual and regional conventions
-
-The shared `Icon` component renders a local SVG sprite from Iconsax v1.0 Outline by Vuesax. Use `<Icon name="user" size={18} />` inside a labeled control. Each glyph inherits the surrounding text color. Apply the `directional` class to navigation arrows that follow the reading direction. To add a glyph, copy its original 24px outline paths into `src/assets/icons/iconsax-outline.svg` under its upstream name and extend `IconName` in `src/shared/icon.tsx`. [Original Outline SVGs](https://github.com/Vuesax/iconsax/tree/fe4af30929dc0275b63baeb5a25f43ebcebb038b/assets/icons/outline) · [Upstream license](public/licenses/iconsax.txt)
-
-The language preference sets HTML `lang` and `dir` and the Radix direction provider before paint. Persian uses RTL, and English uses LTR. Menus, tab keyboard navigation, drawers, and directional icons follow the interface. Names and notes can mix scripts. Email addresses and phone numbers use LTR. Persian uses the supplied self-hosted IRANSansX variable WOFF2. A Unicode-range face also selects it for Persian glyphs within English UI. The regular numeral variant preserves the independent numbering preference.
-
-`styles/tokens.css` owns semantic surfaces, text, action and feedback colors, typography, 4px spacing scale, control heights, borders, elevation, layers, motion and density. Add semantic tokens before adding a new variant. Layout uses logical properties. Media-query boundaries are 720px and 1080px; custom properties cannot be substituted into native media query conditions. Dense tables scroll within their container on small screens. Forms collapse to one column.
-
-Light/dark/system choice persists on this device; system changes are observed and the media listener is cleaned up. The development showcase demonstrates primitives and states. Native date controls use the browser's date-entry behavior; stored business dates remain ISO date-only strings. Presentation uses the independent calendar preference with UTC date-only formatting; timestamps use the selected time zone. Default interface language is English, time zone Asia/Tehran, calendar Gregorian, currency USD and digits Latin. Switching to Persian only changes language/direction. Currency examples use canonical decimal strings; no financial arithmetic or conversion is performed. Production financial contracts should use decimal strings or integer minor units end-to-end.
-
-## Data, authentication and permissions
-
-In the standalone demo (`VITE_API_MODE=mock`), open `/login` with username `demo` and password `Dall-Demo-2026`. A tab-local sample sign-in flag survives refresh. The sample profile and member directory stay in browser local storage. The public demo credentials and demo role switch exercise the UI only. Use sample data here.
-
-Real account flows use the backend's Django session and CSRF cookies. The account adapter expects these browser-facing routes.
-
-- `GET /api/auth/session/` bootstraps the CSRF cookie and returns the current user or null. The client rechecks the session on tab activation.
-- `POST /api/auth/login/` accepts a username and password and establishes the Django session. The browser sends the HttpOnly session cookie automatically. The frontend reads Django's default `csrftoken` cookie and sends `X-CSRFToken` on writes.
-- `PATCH /api/auth/profile/` accepts only `first_name`, `last_name`, and `email` for the signed-in user. The username remains the sign-in identifier. Updating this profile is independent of directory-management privileges.
-- `POST /api/auth/logout/` clears the server session. Private routes return to sign-in, including after a profile write reports session expiry.
-
-Django mode opens My account. The sample directory is available in the standalone demo. Integrating the member directory requires the selected organization, scoped permissions, and read/write endpoints for its fields.
-
-Queries are fresh for 30 seconds. Only server 5xx read failures retry once; network/401/403 and mutations do not retry automatically. Submission is disabled while pending. Cache invalidation follows writes. Selection is limited to eligible rows on the current page and clears on URL changes. Search/status/sort changes reset the page; search replaces history, other controls create shareable entries. Search is local over a small dataset, so it needs no network debounce or virtualization. A real server-side list must include list parameters in its query key and debounce requests.
-
-`shared/http.ts` exposes `reportError` through a `dall:error` event. Attach a production reporter to this sanitized code-only event. Do not log records, cookies, credentials or raw exception payloads.
-
-## Docker and deployment
-
-From `frontend/`:
-
-```sh
-docker build -t dall-frontend .
-docker run --rm -p 8080:8080 dall-frontend
-```
-
-The image builds production by default. Choose staging with `docker build --build-arg FRONTEND_ENV=staging -t dall-frontend:staging .`. To override the public upstream address, pass `--build-arg BACKEND_BASE_URL=https://your-api.example/v1`. Nginx loads the API location generated by that build and serves the frontend on port 8080. For a containerized development build, configure a backend address reachable from the container because localhost refers to the container itself.
-
-## Verification and limits
-
-Run the commands above after changes. Unit/integration checks cover schemas, URL parsing, filtering, cancellation, API failure recovery, stable mutations and locale persistence. Browser tests cover member workflows, selection, guard behavior and responsive LTR/RTL light/dark layouts with axe checks. Automated accessibility checks supplement keyboard and visual inspection; they do not certify WCAG compliance.
-
-Directory backend integration, production audit logging and scoped permission mapping remain integration work. Native date inputs use the browser's calendar. The small demo loads all directory records and keeps directory changes local. Docker must be built and smoke-tested on a host with Docker installed before release.
+Browser tests use installed Google Chrome and include the demo and intercepted DEV API workflows. Finance code lives in `src/features/finance`, including API adapters, form schemas, and register screens. Shared preferences and the typed English and Persian dictionaries live in `src/shared`.

@@ -1,11 +1,10 @@
-import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Icon } from '../../shared/icon';
+import { useAmounts } from '../../shared/amount-preference';
 import { useLocale, type Preferences } from '../../shared/preferences';
-import { useSession } from '../../shared/session';
-import { demoMode } from '../../shared/account-api';
-import { Button, Confirm, Field, PageHeader, useNotify } from '../../shared/ui';
-import { failNextRequest, memberApi, memberKeys } from '../members/api';
+import { Field, PageHeader } from '../../shared/ui';
+
+const exampleDate = '2026-11-16';
+const exampleTimestamp = '2026-11-16T08:30:00Z';
 const themeOptions = [
   { value: 'light', icon: 'sun-1' },
   { value: 'dark', icon: 'moon' },
@@ -13,19 +12,8 @@ const themeOptions = [
 ] as const;
 
 export function Component() {
-  const { t, preferences, update, date, timestamp, money } = useLocale();
-  const { role, toggle, can } = useSession();
-  const notify = useNotify();
-  const client = useQueryClient();
-  const [reset, setReset] = useState(false);
-  const restore = useMutation({
-    mutationFn: memberApi.reset,
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: memberKeys.all });
-      notify(t('resetDone'));
-      setReset(false);
-    },
-  });
+  const { t, preferences, update, date, timestamp } = useLocale();
+  const { unit, setUnit, formatAmount } = useAmounts();
   const select = <K extends keyof Preferences>(
     key: K,
     options: { value: Preferences[K]; label: string }[],
@@ -98,10 +86,18 @@ export function Component() {
                 label: value,
               })),
             )}
-            {select(
-              'currency',
-              ['USD', 'EUR', 'IRR'].map((value) => ({ value, label: value })),
-            )}
+            <Field label={t('currency')}>
+              {(props) => (
+                <select
+                  {...props}
+                  value={unit}
+                  onChange={(event) => setUnit(event.target.value === 'toman' ? 'toman' : 'rial')}
+                >
+                  <option value="rial">{t('rial')}</option>
+                  <option value="toman">{t('toman')}</option>
+                </select>
+              )}
+            </Field>
             {select('calendar', [
               { value: 'gregory', label: t('gregory') },
               { value: 'persian', label: t('persian') },
@@ -116,69 +112,27 @@ export function Component() {
             <dl>
               <div>
                 <dt>{t('date')}</dt>
-                <dd>{date('2026-11-16')}</dd>
+                <dd>
+                  <time dateTime={exampleDate}>{date(exampleDate)}</time>
+                </dd>
               </div>
               <div>
                 <dt>{t('amount')}</dt>
-                <dd>{money('12345.67')}</dd>
+                <dd>
+                  <bdi>{formatAmount('12345')}</bdi>
+                </dd>
               </div>
               <div>
                 <dt>{t('time')}</dt>
-                <dd>{timestamp(new Date('2026-11-16T08:30:00Z'))}</dd>
+                <dd>
+                  <time dateTime={exampleTimestamp}>{timestamp(exampleTimestamp)}</time>
+                </dd>
               </div>
             </dl>
           </div>
           <p className="muted">{t('preferencesSaved')}</p>
         </section>
-        {demoMode && (
-          <section className="panel settings-section">
-            <div className="settings-title">
-              <Icon name="designtools" size={20} />
-              <div>
-                <h2>{t('demoTools')}</h2>
-                <p>{t('demoToolsHint')}</p>
-              </div>
-            </div>
-            <p>{t('aboutDemo')}</p>
-            <div className="button-row">
-              <Button variant="secondary" onClick={toggle}>
-                {t('switchRole')} · {t(role === 'admin' ? 'admin' : 'viewer')}
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  failNextRequest();
-                  notify(t('failureArmed'));
-                }}
-              >
-                {t('failNext')}
-              </Button>
-              {can('member.write') && (
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    restore.reset();
-                    setReset(true);
-                  }}
-                >
-                  {t('reset')}
-                </Button>
-              )}
-            </div>
-            <p className="muted">{t('failureHint')}</p>
-          </section>
-        )}
       </div>
-      <Confirm
-        open={reset && can('member.write')}
-        onOpenChange={setReset}
-        title={t('resetTitle')}
-        description={t('resetHint')}
-        confirm={t('resetConfirm')}
-        busy={restore.isPending}
-        error={restore.error}
-        onConfirm={() => restore.mutate()}
-      />
     </>
   );
 }

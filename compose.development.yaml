@@ -1,0 +1,38 @@
+name: dall-frontend-development
+
+services:
+  frontend:
+    build:
+      context: .
+      target: development
+    environment:
+      BACKEND_BASE_URL: ${DALL_DEV_BACKEND_BASE_URL:-http://host.docker.internal:8000}
+      VITE_API_URL: ${DALL_DEV_API_PATH:-/api}
+      VITE_API_MODE: ${DALL_DEV_API_MODE:-jwt}
+    ports:
+      - '${DALL_DEV_BIND:-127.0.0.1}:${DALL_DEV_PORT:-5173}:5173'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    develop:
+      watch:
+        - action: sync
+          path: ./src
+          target: /app/src
+        - action: sync
+          path: ./public
+          target: /app/public
+        - action: sync
+          path: ./index.html
+          target: /app/index.html
+        - action: sync+restart
+          path: ./config
+          target: /app/config
+        - action: sync+restart
+          path: ./vite.config.ts
+          target: /app/vite.config.ts
+        - action: rebuild
+          path: ./package.json
+        - action: rebuild
+          path: ./pnpm-lock.yaml
+        - action: rebuild
+          path: ./tsconfig.json

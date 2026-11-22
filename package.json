@@ -11,6 +11,7 @@
     "dev": "vite --mode dev --host 127.0.0.1",
     "demo": "vite --mode demo --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
+    "build:demo": "pnpm build --mode demo",
     "build:development": "pnpm build --mode dev",
     "build:staging": "pnpm build --mode staging",
     "build:production": "pnpm build --mode prod",
@@ -30,6 +31,7 @@
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.92.0",
     "react-router": "^8.5.1",
+    "temporal-polyfill": "1.0.8",
     "zod": "^4.6.7"
   },
   "devDependencies": {

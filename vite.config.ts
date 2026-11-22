@@ -6,7 +6,7 @@ import { configureApi } from './config/api-proxy.ts';
 
 const envDir = fileURLToPath(new URL('./env/', import.meta.url));
 const defaultBases: Readonly<Record<string, string | undefined>> = {
-  dev: 'http://localhost:8000',
+  dev: 'http://127.0.0.1:8000',
   staging: 'https://staging.dall.ir',
   prod: 'https://api.dall.ir',
 };
@@ -19,6 +19,15 @@ export default defineConfig(({ mode }) => {
   const base = env.BACKEND_BASE_URL || defaultBases[demo ? 'dev' : fileMode];
   if (!base) throw new Error(`Set BACKEND_BASE_URL for mode ${mode}.`);
   const api = configureApi(base, env.VITE_API_URL || '/api');
+  const apiMode = demo ? 'mock' : env.VITE_API_MODE || 'jwt';
+  if (
+    apiMode !== 'jwt' &&
+    apiMode !== 'django' &&
+    !(apiMode === 'mock' && (demo || fileMode === 'dev'))
+  )
+    throw new Error(
+      `Invalid VITE_API_MODE for ${mode}. Use jwt or django, or mock in development.`,
+    );
 
   return {
     envDir,
@@ -26,9 +35,7 @@ export default defineConfig(({ mode }) => {
     envPrefix: [],
     define: {
       'import.meta.env.VITE_API_URL': JSON.stringify(api.apiMount),
-      'import.meta.env.VITE_API_MODE': JSON.stringify(
-        demo ? 'mock' : env.VITE_API_MODE || 'django',
-      ),
+      'import.meta.env.VITE_API_MODE': JSON.stringify(apiMode),
     },
     plugins: [react(), api.plugin],
     server: { proxy: api.proxy },
