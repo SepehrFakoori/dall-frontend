@@ -84,6 +84,19 @@ export function Avatar({ name, small = false }: { name: string; small?: boolean 
     </span>
   );
 }
+export function Tag({
+  children,
+  tone = 'neutral',
+}: {
+  children: string;
+  tone?: 'neutral' | 'accent';
+}) {
+  return (
+    <span className={`tag ${tone}`}>
+      <bdi>{children}</bdi>
+    </span>
+  );
+}
 export function PageHeader({
   title,
   description,

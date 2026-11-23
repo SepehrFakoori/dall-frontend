@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import { banksPath, checksPath } from '../features/finance/routes';
+import { organizationMembersPath } from '../features/organization/model';
 import { roleLabels } from '../features/people/labels';
 import { peoplePath, permissionsPath } from '../features/people/model';
 import { demoMode } from '../shared/account-api';
@@ -18,7 +19,7 @@ const headings = {
 
 export function Component() {
   const { t } = useLocale();
-  const { access, can, people, managePermissions } = useWorkspaceAccess();
+  const { access, can, people, managePermissions, organizationMembers } = useWorkspaceAccess();
   const role = access?.role ?? 'member';
   const [title, intro] = headings[role];
   const cards: {
@@ -41,6 +42,13 @@ export function Component() {
       description: 'peopleIntro',
       icon: 'profile-2user',
       visible: people,
+    },
+    {
+      to: organizationMembersPath,
+      name: 'organizationMembers',
+      description: 'organizationMembersIntro',
+      icon: 'buildings',
+      visible: organizationMembers,
     },
     {
       to: permissionsPath,

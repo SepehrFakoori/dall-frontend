@@ -2,25 +2,47 @@ import { useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useLocale } from '../../shared/preferences';
 import { DataTable } from '../../shared/data-table';
-import { ActionMenu, Button, Confirm, ErrorState, Loading, useNotify } from '../../shared/ui';
+import { ActionMenu, Confirm, ErrorState, Loading, useNotify } from '../../shared/ui';
 import { Icon } from '../../shared/icon';
 import { latinDigits } from '../../shared/digits';
+import { PageControls } from '../../shared/page-controls';
+import { localPage, type Page } from '../../shared/pagination';
 
 type Row = {
   id: number;
   name: string;
   search: string;
   cells: ReactNode[];
-  status?: string;
-  preventDelete?: boolean;
 };
-const pageSize = 12;
+const searchPageSize = 12;
+const searchKey = (value: string) =>
+  latinDigits(value.trim().toLowerCase()).replaceAll('ي', 'ی').replaceAll('ك', 'ک');
+
+export function useRegistryPage() {
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const term = searchKey(search);
+  return {
+    page,
+    search,
+    term,
+    requestPage: term ? null : page,
+    setPage,
+    changeSearch(value: string) {
+      setSearch(value);
+      setPage(1);
+    },
+  };
+}
 
 export function Registry({
   title,
   columns,
   rows,
-  statuses,
+  filters,
+  filtered,
+  view,
+  result,
   pending,
   error,
   retry,
@@ -33,7 +55,10 @@ export function Registry({
   title: string;
   columns: string[];
   rows: Row[];
-  statuses?: { value: string; label: string }[];
+  filters?: ReactNode;
+  filtered?: boolean;
+  view: ReturnType<typeof useRegistryPage>;
+  result?: Page<unknown>;
   pending: boolean;
   error: Error | null;
   retry: () => void;
@@ -43,32 +68,28 @@ export function Registry({
   queryKey: QueryKey;
   icon: 'buildings' | 'clipboard-tick';
 }) {
-  const { t, number } = useLocale();
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
-  const [page, setPage] = useState(1);
+  const { t } = useLocale();
+  const { page, term, setPage } = view;
   const [selected, setSelected] = useState<Row | null>(null);
   const client = useQueryClient();
   const notify = useNotify();
   const deletion = useMutation({
     mutationFn: remove,
     onSuccess: async () => {
+      if (!term && page > 1 && result?.results.length === 1 && !result.next) setPage(page - 1);
       await client.invalidateQueries({ queryKey });
       setSelected(null);
       notify(t('recordDeleted'));
     },
   });
 
-  const searchKey = (value: string) =>
-    latinDigits(value.trim().toLowerCase()).replaceAll('ي', 'ی').replaceAll('ك', 'ک');
-  const term = searchKey(search);
-  const filtered = rows.filter(
-    (row) => (!status || row.status === status) && searchKey(row.search).includes(term),
-  );
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(page, totalPages);
-  const offset = (currentPage - 1) * pageSize;
-  const visible = filtered.slice(offset, offset + pageSize);
+  const matches = term ? rows.filter((row) => searchKey(row.search).includes(term)) : rows;
+  const currentPage = term
+    ? Math.min(page, Math.max(1, Math.ceil(matches.length / searchPageSize)))
+    : page;
+  const searchResults = term ? localPage(matches, currentPage, searchPageSize) : undefined;
+  const visible = searchResults?.results ?? rows;
+  const pagination = searchResults ?? result;
 
   return (
     <div className="panel registry">
@@ -80,30 +101,11 @@ export function Registry({
             dir="auto"
             aria-label={t('searchRecords')}
             placeholder={t('searchRecords')}
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
+            value={view.search}
+            onChange={(event) => view.changeSearch(event.target.value)}
           />
         </label>
-        {statuses && (
-          <select
-            aria-label={t('status')}
-            value={status}
-            onChange={(event) => {
-              setStatus(event.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">{t('all')}</option>
-            {statuses.map(({ value, label }) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        )}
+        {filters}
       </div>
       {pending ? (
         <Loading />
@@ -114,7 +116,7 @@ export function Registry({
           <span className="empty-icon">
             <Icon name={icon} />
           </span>
-          <h2>{t(term || status ? 'noMatchingRecords' : 'noRecords')}</h2>
+          <h2>{t(term || filtered ? 'noMatchingRecords' : 'noRecords')}</h2>
         </div>
       ) : (
         <>
@@ -154,7 +156,6 @@ export function Registry({
                           {
                             label: t('deleteRecord'),
                             danger: true,
-                            disabled: row.preventDelete,
                             onSelect: () => {
                               deletion.reset();
                               setSelected(row);
@@ -168,37 +169,16 @@ export function Registry({
               ))}
             </tbody>
           </DataTable>
-          <div className="pagination">
-            <span role="status">
-              {t('recordRange', {
-                from: number(offset + 1),
-                to: number(offset + visible.length),
-                count: number(filtered.length),
-              })}
-            </span>
-            {totalPages > 1 && (
-              <div>
-                <Button
-                  variant="secondary"
-                  disabled={currentPage === 1}
-                  onClick={() => setPage(currentPage - 1)}
-                  aria-label={t('previous')}
-                >
-                  <Icon name="arrow-left-2" size={16} className="directional" />
-                </Button>
-                <Button
-                  variant="secondary"
-                  disabled={currentPage === totalPages}
-                  onClick={() => setPage(currentPage + 1)}
-                  aria-label={t('next')}
-                >
-                  <Icon name="arrow-right-1" size={16} className="directional" />
-                </Button>
-              </div>
-            )}
-          </div>
         </>
       )}
+      <PageControls
+        page={currentPage}
+        count={pagination?.count}
+        previous={Boolean(pagination?.previous) || currentPage > 1}
+        next={Boolean(pagination?.next)}
+        pending={pending}
+        onChange={setPage}
+      />
       <Confirm
         open={canWrite && selected !== null}
         onOpenChange={(open) => {

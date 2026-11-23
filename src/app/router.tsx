@@ -14,7 +14,7 @@ import { ErrorState, Loading, NotificationProvider } from '../shared/ui';
 import { useEffect, useState } from 'react';
 import { ApiError, reportError } from '../shared/http';
 import { useSession } from '../shared/session';
-import { banksPath, checksPath } from '../features/finance/routes';
+import { banksPath, checkManagementPath } from '../features/finance/routes';
 import { useWorkspaceAccess } from '../shared/use-workspace-access';
 import type { Permission } from '../shared/workspace-access';
 
@@ -37,19 +37,23 @@ function FinanceHome() {
     <Navigate
       replace
       to={
-        can('finance.bank.read')
-          ? banksPath
-          : can('finance.check.read')
-            ? checksPath('received')
-            : '/'
+        can('finance.bank.read') ? banksPath : can('finance.check.read') ? checkManagementPath : '/'
       }
     />
   );
 }
-function Guard({ allow }: { allow: Permission | 'people' | 'permissions' }) {
-  const { can, people, managePermissions } = useWorkspaceAccess();
+function Guard({
+  allow,
+}: {
+  allow: Permission | 'people' | 'permissions' | 'organizationMembers';
+}) {
+  const access = useWorkspaceAccess();
   const allowed =
-    allow === 'people' ? people : allow === 'permissions' ? managePermissions : can(allow);
+    allow === 'people' || allow === 'organizationMembers'
+      ? access[allow]
+      : allow === 'permissions'
+        ? access.managePermissions
+        : access.can(allow);
   return allowed ? <Outlet /> : <ErrorState error={new ApiError('forbidden', 403)} />;
 }
 function Workspace({ accountId }: { accountId: string }) {
@@ -115,6 +119,32 @@ export const router = createBrowserRouter([
       { path: 'settings', lazy: () => import('../features/settings/page') },
       { path: 'finance', Component: FinanceHome },
       {
+        element: <Guard allow="organizationMembers" />,
+        children: [
+          {
+            path: 'organization/members/:organizationId?',
+            lazy: async () => ({
+              Component: (await import('../features/organization/members-page')).MembersLayout,
+            }),
+            children: [
+              { index: true, lazy: () => import('../features/organization/members-page') },
+              {
+                path: 'add',
+                lazy: async () => ({
+                  Component: (await import('../features/organization/member-form')).AddMember,
+                }),
+              },
+              {
+                path: 'new',
+                lazy: async () => ({
+                  Component: (await import('../features/organization/member-form')).CreateMember,
+                }),
+              },
+            ],
+          },
+        ],
+      },
+      {
         element: <Guard allow="people" />,
         children: [
           { path: 'people', lazy: () => import('../features/people/list-page') },
@@ -139,6 +169,10 @@ export const router = createBrowserRouter([
         children: [
           { path: 'finance/bank-accounts', lazy: () => import('../features/finance/banks-page') },
           {
+            path: 'finance/bank-accounts/types',
+            lazy: () => import('../features/finance/account-types'),
+          },
+          {
             element: <Guard allow="finance.bank.write" />,
             children: [
               {
@@ -149,6 +183,18 @@ export const router = createBrowserRouter([
                 path: 'finance/bank-accounts/:id/edit',
                 lazy: () => import('../features/finance/bank-form'),
               },
+              {
+                path: 'finance/bank-accounts/types/new',
+                lazy: async () => ({
+                  Component: (await import('../features/finance/account-types')).EditAccountType,
+                }),
+              },
+              {
+                path: 'finance/bank-accounts/types/:id/edit',
+                lazy: async () => ({
+                  Component: (await import('../features/finance/account-types')).EditAccountType,
+                }),
+              },
             ],
           },
         ],
@@ -156,6 +202,7 @@ export const router = createBrowserRouter([
       {
         element: <Guard allow="finance.check.read" />,
         children: [
+          { path: 'finance/checks', lazy: () => import('../features/finance/check-management') },
           {
             path: 'finance/checks/:direction',
             lazy: () => import('../features/finance/checks-page'),

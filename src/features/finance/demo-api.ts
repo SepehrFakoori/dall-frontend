@@ -1,12 +1,16 @@
 import { z } from 'zod';
 import { ApiError } from '../../shared/http';
 import {
+  accountTypeSchema,
   bankSchema,
   checkOptionSchema,
   checkSchema,
+  recordId,
+  type AccountTypeInput,
   type BankInput,
   type Check,
   type CheckCatalog,
+  type CheckFilters,
   type CheckInput,
   type CheckOptionInput,
 } from './model';
@@ -14,13 +18,46 @@ import {
 const storageKey = 'dall.demo.finance.v2';
 const legacyKey = 'dall.demo.finance.v1';
 const demoCheckSchema = checkSchema.extend({ amount: z.string().regex(/^-?\d+(?:\.\d{1,2})?$/) });
+const initialAccountTypes = [{ id: 1, name: 'Current account', tenant: 1 }];
+
+function migrateTenant(record: unknown) {
+  if (record && typeof record === 'object' && 'organization' in record && !('tenant' in record)) {
+    return { ...record, tenant: record.organization };
+  }
+  return record;
+}
+
+const demoBankSchema = z.preprocess(
+  migrateTenant,
+  z.union([
+    bankSchema,
+    bankSchema
+      .pick({ id: true, account_number: true, tenant: true })
+      .extend({ name: z.string() })
+      .transform(({ name, ...bank }) => ({
+        ...bank,
+        bank_name: name,
+        branch_name: '',
+        iban: '',
+        account_type: 1,
+      })),
+  ]),
+);
+const demoOptionSchema = z.preprocess(
+  migrateTenant,
+  checkOptionSchema.extend({ tenant: recordId.default(1) }),
+);
 const legacyStatuses = ['pending', 'cleared', 'returned', 'voided'] as const;
 const ledgerSchema = z.object({
-  banks: z.array(bankSchema),
+  banks: z.array(demoBankSchema),
+  accountTypes: z
+    .array(z.preprocess(migrateTenant, accountTypeSchema))
+    .default(initialAccountTypes),
   checks: z.array(demoCheckSchema),
-  types: z.array(checkOptionSchema),
-  statuses: z.array(checkOptionSchema),
+  types: z.array(demoOptionSchema),
+  statuses: z.array(demoOptionSchema),
   nextBank: z.int().positive(),
+  nextAccountType: z.int().positive().default(2),
   nextCheck: z.int().positive(),
   nextOption: z.int().positive(),
 });
@@ -28,25 +65,43 @@ type Ledger = z.infer<typeof ledgerSchema>;
 
 const initial: Ledger = {
   nextBank: 3,
+  nextAccountType: 2,
   nextCheck: 5,
   nextOption: 9,
+  accountTypes: initialAccountTypes,
   banks: [
-    { id: 1, name: 'Saman Bank', account_number: '00108260052', organization: 1 },
-    { id: 2, name: 'بانک ملت', account_number: '01065403217', organization: 1 },
+    {
+      id: 1,
+      bank_name: 'Saman Bank',
+      branch_name: '',
+      account_number: '00108260052',
+      iban: '120000000000001082600520',
+      tenant: 1,
+      account_type: 1,
+    },
+    {
+      id: 2,
+      bank_name: 'بانک ملت',
+      branch_name: '',
+      account_number: '01065403217',
+      iban: '340000000000010654032170',
+      tenant: 1,
+      account_type: 1,
+    },
   ],
   types: [
-    { id: 1, name: 'Customer check', type: 'received' },
-    { id: 2, name: 'Supplier check', type: 'issued' },
+    { id: 1, name: 'Customer check', type: 'received', tenant: 1 },
+    { id: 2, name: 'Supplier check', type: 'issued', tenant: 1 },
   ],
   statuses: [
-    { id: 1, name: 'Pending', type: 'received' },
-    { id: 2, name: 'Cleared', type: 'received' },
-    { id: 3, name: 'Returned', type: 'received' },
-    { id: 4, name: 'Voided', type: 'received' },
-    { id: 5, name: 'Pending', type: 'issued' },
-    { id: 6, name: 'Cleared', type: 'issued' },
-    { id: 7, name: 'Returned', type: 'issued' },
-    { id: 8, name: 'Voided', type: 'issued' },
+    { id: 1, name: 'Pending', type: 'received', tenant: 1 },
+    { id: 2, name: 'Cleared', type: 'received', tenant: 1 },
+    { id: 3, name: 'Returned', type: 'received', tenant: 1 },
+    { id: 4, name: 'Voided', type: 'received', tenant: 1 },
+    { id: 5, name: 'Pending', type: 'issued', tenant: 1 },
+    { id: 6, name: 'Cleared', type: 'issued', tenant: 1 },
+    { id: 7, name: 'Returned', type: 'issued', tenant: 1 },
+    { id: 8, name: 'Voided', type: 'issued', tenant: 1 },
   ],
   checks: [
     {
@@ -163,6 +218,13 @@ export const demoBanks = {
   },
   async save(values: BankInput, id?: number) {
     const ledger = readLedger();
+    if (
+      !ledger.accountTypes.some(
+        (type) => type.id === values.account_type && type.tenant === values.tenant,
+      )
+    ) {
+      throw new ApiError('invalidRequest', 400, { account_type: 'invalidRequest' });
+    }
     const record = { ...values, id: id ?? ledger.nextBank++ };
     if (id === undefined) ledger.banks.push(record);
     else Object.assign(find(ledger.banks, id), record);
@@ -177,20 +239,57 @@ export const demoBanks = {
   },
 };
 
-export const demoChecks = {
+export const demoAccountTypes = {
   async list() {
-    return readLedger().checks;
+    return readLedger().accountTypes;
+  },
+  async detail(id: number) {
+    return find(readLedger().accountTypes, id);
+  },
+  async save(values: AccountTypeInput, id?: number) {
+    const ledger = readLedger();
+    const record = { ...values, id: id ?? ledger.nextAccountType++ };
+    if (id === undefined) ledger.accountTypes.push(record);
+    else Object.assign(find(ledger.accountTypes, id), record);
+    writeLedger(ledger);
+    return record;
+  },
+  async remove(id: number) {
+    const ledger = readLedger();
+    find(ledger.accountTypes, id);
+    if (ledger.banks.some((bank) => bank.account_type === id))
+      throw new ApiError('recordInUse', 409);
+    ledger.accountTypes = ledger.accountTypes.filter((type) => type.id !== id);
+    writeLedger(ledger);
+  },
+};
+
+export const demoChecks = {
+  async list({ types, statuses, dateFrom, dateTo }: CheckFilters = {}) {
+    return readLedger().checks.filter(
+      ({ type, status, due_date }) =>
+        (!types?.length || types.includes(type)) &&
+        (!statuses?.length || statuses.includes(status)) &&
+        (!dateFrom || due_date >= dateFrom) &&
+        (!dateTo || due_date <= dateTo),
+    );
   },
   async detail(id: number) {
     return find(readLedger().checks, id);
   },
   async save(values: CheckInput, id?: number) {
     const ledger = readLedger();
-    const direction = find(ledger.types, values.type).type;
-    if (find(ledger.statuses, values.status).type !== direction) {
+    const { type: direction, tenant } = find(ledger.types, values.type);
+    const status = find(ledger.statuses, values.status);
+    if (status.type !== direction || status.tenant !== tenant) {
       throw new ApiError('invalidRequest', 400, { status: 'invalidRequest' });
     }
-    const record: Check = { ...values, id: id ?? ledger.nextCheck++ };
+    const record: Check = {
+      ...values,
+      id: id ?? ledger.nextCheck++,
+      drawer: direction === 'received' ? (values.drawer ?? null) : null,
+      payee: direction === 'issued' ? (values.payee ?? null) : null,
+    };
     if (id === undefined) ledger.checks.push(record);
     else Object.assign(find(ledger.checks, id), record);
     writeLedger(ledger);
@@ -207,6 +306,9 @@ export const demoChecks = {
 export const demoCheckOptions = {
   async list(catalog: CheckCatalog) {
     return readLedger()[catalog];
+  },
+  async detail(catalog: CheckCatalog, id: number) {
+    return find(readLedger()[catalog], id);
   },
   async save(catalog: CheckCatalog, values: CheckOptionInput, id?: number) {
     const ledger = readLedger();

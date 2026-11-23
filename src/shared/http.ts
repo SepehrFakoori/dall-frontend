@@ -8,9 +8,14 @@ export class ApiError extends Error {
     super(code);
   }
 }
+export type RequestOptions = RequestInit & {
+  responseType?: 'json' | 'empty';
+  parseJson?: (text: string) => unknown;
+};
+
 export async function request<T>(
   path: string,
-  { responseType = 'json', ...options }: RequestInit & { responseType?: 'json' | 'empty' } = {},
+  { responseType = 'json', parseJson, ...options }: RequestOptions = {},
 ): Promise<T> {
   const csrf = document.cookie
     .split('; ')
@@ -54,9 +59,8 @@ export async function request<T>(
         ),
       );
     }
-    return response.status === 204 || responseType === 'empty'
-      ? (undefined as T)
-      : ((await response.json()) as T);
+    if (response.status === 204 || responseType === 'empty') return undefined as T;
+    return (parseJson ? parseJson(await response.text()) : await response.json()) as T;
   } catch (error) {
     if (error instanceof ApiError || (error instanceof DOMException && error.name === 'AbortError'))
       throw error;

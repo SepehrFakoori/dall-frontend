@@ -1,15 +1,19 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { pickDate } from './date-picker';
 import { signIn } from './sign-in';
 
 test('manages bank accounts and keeps received and issued checks distinct', async ({ page }) => {
   await signIn(page);
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByLabel('Calendar', { exact: true }).selectOption('gregory');
   await page.getByRole('link', { name: 'Bank accounts', exact: true }).click();
   await page.getByRole('link', { name: 'Add bank account' }).click();
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByLabel('Bank name')).toHaveAttribute('aria-invalid', 'true');
   await page.getByLabel('Bank name').fill('Test Bank');
   await page.getByLabel('Account number').fill('00002741');
+  await page.getByLabel('IBAN').fill('120000000000000000002741');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByRole('row', { name: /Test Bank.*00002741/ })).toBeVisible();
   await page.getByRole('button', { name: 'Actions for Test Bank' }).click();
@@ -27,7 +31,10 @@ test('manages bank accounts and keeps received and issued checks distinct', asyn
     await page.getByRole('link', { name: `Record ${direction} check` }).click();
     await page.getByLabel('Sayad ID').fill(number);
     await page.getByLabel('Purpose').fill('Invoice');
-    await page.getByLabel(direction === 'received' ? 'Drawer' : 'Payee').fill('شرکت نمونه');
+    const [party, otherParty] =
+      direction === 'received' ? ['Drawer', 'Payee'] : ['Payee', 'Drawer'];
+    await page.getByLabel(party).fill('شرکت نمونه');
+    await expect(page.getByLabel(otherParty)).toHaveCount(0);
     await page.getByLabel('Amount in rials').fill('۱۲۳۴۵۰۰۰');
     await page.getByLabel('Due date').fill('2026-12-30');
     await page.getByLabel('Status').selectOption({ label: 'Pending' });
@@ -38,6 +45,7 @@ test('manages bank accounts and keeps received and issued checks distinct', asyn
     await page.getByLabel('Status').selectOption({ label: 'Cleared' });
     await page.getByRole('button', { name: 'Save changes' }).click();
     await page.getByRole('combobox', { name: 'Status' }).selectOption({ label: 'Cleared' });
+    await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect(page.getByRole('row', { name: new RegExp(`${number}.*Cleared`) })).toBeVisible();
   }
   await expect(page.getByRole('row', { name: /000271/ })).toHaveCount(0);
@@ -65,7 +73,10 @@ test('enters a Solar Hijri due date and retains the same date across calendars a
   await page.getByLabel('Calendar', { exact: true }).selectOption('persian');
   await page.getByLabel('Numbering system').selectOption('arabext');
   await page.getByRole('button', { name: 'فارسی' }).click();
-  await page.getByRole('link', { name: 'چک‌های دریافتی' }).click();
+  await page.getByRole('link', { name: 'مدیریت چک' }).click();
+  await expect(page.getByRole('heading', { name: 'مدیریت چک' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'ثبت چک صادره' })).toBeVisible();
+  await page.getByRole('link', { name: 'چک‌های دریافتی', exact: true }).click();
   await page.getByRole('link', { name: 'ثبت چک دریافتی' }).click();
   await page.getByLabel('شناسه صیادی').fill('001405');
   await page.getByLabel('بابت').fill('پرداخت فاکتور');
@@ -83,6 +94,11 @@ test('enters a Solar Hijri due date and retains the same date across calendars a
   const date = row.locator('time');
   await expect(date).toHaveText('۱ فروردین ۱۴۰۵');
   await expect(date).toHaveAttribute('datetime', '2026-03-21');
+  await pickDate(page, 'سررسید از تاریخ', 1405, 1, '2026-03-21');
+  await pickDate(page, 'سررسید تا تاریخ', 1405, 1, '2026-03-21');
+  await page.getByRole('button', { name: 'اعمال فیلترها' }).click();
+  await expect(date).toBeVisible();
+  await expect(page.getByRole('row', { name: /008412|007344/ })).toHaveCount(0);
   await row.getByRole('button').click();
   await page.getByRole('menuitem', { name: 'ویرایش' }).click();
   await expect(due).toHaveValue('۱۴۰۵/۰۱/۰۱');
@@ -118,14 +134,17 @@ test('switches amount units and preserves edited check amounts across reloads', 
   await expect(amount).toHaveValue('2400000');
   await amount.fill('۱۲۳٫۵۱۷');
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(check).toContainText('123.517 Toman');
+  await expect(amount).toHaveAttribute('aria-invalid', 'true');
+  await amount.fill('۱۲۳٫۵');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(check).toContainText('123.5 Toman');
   await page.reload();
-  await expect(check).toContainText('123.517 Toman');
+  await expect(check).toContainText('123.5 Toman');
   await page.getByRole('link', { name: 'Settings' }).click();
   await expect(currency).toHaveValue('toman');
   await currency.selectOption('rial');
   await page.getByRole('link', { name: 'Received checks' }).click();
-  await expect(check).toContainText('1,235.17 Rial');
+  await expect(check).toContainText('1,235 Rial');
 });
 
 for (const width of [390, 1440]) {
@@ -138,13 +157,31 @@ for (const width of [390, 1440]) {
         await expect(page.getByRole('heading', { name: 'حساب‌های بانکی' })).toBeVisible();
       }
       await expect(page.locator('html')).toHaveAttribute('dir', language === 'fa' ? 'rtl' : 'ltr');
-      for (const path of ['bank-accounts', 'checks/issued', 'checks/received/new']) {
+      for (const path of [
+        'bank-accounts',
+        'bank-accounts/types',
+        'bank-accounts/new',
+        'checks',
+        'checks/issued',
+        'checks/received/new',
+      ]) {
         await page.goto(`/finance/${path}`);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
           true,
         );
         expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+        if (path === 'checks/issued') {
+          const label = language === 'fa' ? 'سررسید از تاریخ' : 'Due date from';
+          const trigger = page.getByLabel(label, { exact: true });
+          await trigger.click();
+          await expect(page.getByRole('dialog', { name: label })).toBeVisible();
+          expect(
+            (await new AxeBuilder({ page }).include('.date-picker').analyze()).violations,
+          ).toEqual([]);
+          await page.keyboard.press('Escape');
+          await expect(trigger).toBeFocused();
+        }
       }
       await page.goto('/finance/bank-accounts');
     }

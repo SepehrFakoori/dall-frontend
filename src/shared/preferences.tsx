@@ -19,7 +19,7 @@ const defaults: Preferences = {
   language: 'en',
   theme: 'system',
   timezone: 'Asia/Tehran',
-  calendar: 'gregory',
+  calendar: 'persian',
   numbering: 'latn',
   density: 'comfortable',
 };
@@ -32,7 +32,7 @@ function read(): Preferences {
       timezone: ['Asia/Tehran', 'UTC', 'Europe/London', 'America/New_York'].includes(p.timezone)
         ? p.timezone
         : defaults.timezone,
-      calendar: p.calendar === 'persian' ? 'persian' : 'gregory',
+      calendar: p.calendar === 'gregory' ? 'gregory' : defaults.calendar,
       numbering: p.numbering === 'arabext' ? 'arabext' : 'latn',
       density: p.density === 'compact' ? 'compact' : 'comfortable',
     };

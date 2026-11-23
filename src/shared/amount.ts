@@ -30,7 +30,7 @@ export function createAmountFormatter(locale: string, unit: AmountUnit) {
   return (rials: string) => formatter.format(amountInUnit(rials, unit) as `${number}`);
 }
 
-/** Parse a localized form value at the API's two-decimal rial precision. */
+/** Normalize a localized amount to a decimal string in rials. */
 export function parseAmountInRials(value: string, unit: AmountUnit): string | null {
   const normalized = latinDigits(value.trim()).replace('٫', '.');
   const units = decimalUnits(normalized, unit === 'toman' ? 3 : 2);

@@ -8,18 +8,24 @@ import { demoMode } from '../shared/account-api';
 import { useLocale } from '../shared/preferences';
 import { useSession } from '../shared/session';
 import { ActionMenu, Avatar, Button } from '../shared/ui';
-import { banksPath, checkOptionsPath, checksPath } from '../features/finance/routes';
+import {
+  banksPath,
+  checkManagementPath,
+  checkOptionsPath,
+  checksPath,
+} from '../features/finance/routes';
+import { organizationMembersPath } from '../features/organization/model';
 import { peoplePath, permissionsPath } from '../features/people/model';
 import { useWorkspaceAccess } from '../shared/use-workspace-access';
 
 const sections = [
+  { path: banksPath, label: 'bankAccounts', icon: 'buildings', permission: 'finance.bank.read' },
   {
-    path: checkOptionsPath,
-    label: 'checkOptions',
-    icon: 'setting-2',
+    path: checkManagementPath,
+    label: 'checkManagement',
+    icon: 'clipboard-tick',
     permission: 'finance.check.read',
   },
-  { path: banksPath, label: 'bankAccounts', icon: 'buildings', permission: 'finance.bank.read' },
   {
     path: checksPath('received'),
     label: 'receivedChecks',
@@ -32,6 +38,12 @@ const sections = [
     icon: 'arrow-right-1',
     permission: 'finance.check.read',
   },
+  {
+    path: checkOptionsPath,
+    label: 'checkOptions',
+    icon: 'setting-2',
+    permission: 'finance.check.read',
+  },
 ] as const;
 
 export function Shell() {
@@ -39,14 +51,16 @@ export function Shell() {
   const { t, preferences, update } = useLocale();
   const nextLanguage = preferences.language === 'fa' ? 'en' : 'fa';
   const { user, signOut } = useSession();
-  const { access, can, people, managePermissions } = useWorkspaceAccess();
+  const { access, can, people, managePermissions, organizationMembers } = useWorkspaceAccess();
   const location = useLocation();
   const navigate = useNavigate();
   const logout = useMutation({ mutationFn: signOut });
   const main = useRef<HTMLElement>(null);
   const section =
     sections.find(
-      ({ path }) => location.pathname === path || location.pathname.startsWith(path + '/'),
+      ({ path }) =>
+        location.pathname === path ||
+        (path !== checkManagementPath && location.pathname.startsWith(path + '/')),
     )?.label ??
     (location.pathname === '/settings'
       ? 'settings'
@@ -56,7 +70,9 @@ export function Shell() {
           ? 'people'
           : location.pathname.startsWith(permissionsPath)
             ? 'permissions'
-            : 'dashboard');
+            : location.pathname.startsWith(organizationMembersPath)
+              ? 'organizationMembers'
+              : 'dashboard');
   const company = !demoMode && access ? access.organization.name : t('company');
   const financeSections = sections.filter(({ permission }) => can(permission));
   const title = `${t(section)} · ${t('app')}`;
@@ -97,6 +113,11 @@ export function Shell() {
             <Icon name="profile-2user" size={18} /> {t('people')}
           </NavLink>
         )}
+        {organizationMembers && (
+          <NavLink to={organizationMembersPath} onClick={() => setMobileOpen(false)}>
+            <Icon name="buildings" size={18} /> {t('organizationMembers')}
+          </NavLink>
+        )}
         {managePermissions && (
           <NavLink to={permissionsPath} onClick={() => setMobileOpen(false)}>
             <Icon name="shield-tick" size={18} /> {t('permissions')}
@@ -108,7 +129,17 @@ export function Shell() {
           <p className="nav-label">{t('finance')}</p>
           <nav aria-label={t('finance')}>
             {financeSections.map(({ path, label, icon }) => (
-              <NavLink key={path} to={path} onClick={() => setMobileOpen(false)}>
+              <NavLink
+                key={path}
+                to={path}
+                end={path === checkManagementPath}
+                className={
+                  label === 'issuedChecks' || label === 'receivedChecks' || label === 'checkOptions'
+                    ? 'check-navigation-link'
+                    : undefined
+                }
+                onClick={() => setMobileOpen(false)}
+              >
                 <Icon
                   name={icon}
                   size={18}

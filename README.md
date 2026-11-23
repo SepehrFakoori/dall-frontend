@@ -73,7 +73,9 @@ Use **Sign out** to switch roles while testing onboarding and grants in the same
 
 ## People and permission API
 
-The supplied DEV OpenAPI schema has department membership endpoints. It marks usernames read-only on user creation and supplies neither a creation password field nor an API for reading and updating grants. The frontend implements the following connected contract and uses it when the session supplies `workspace_access.version: 1`.
+**Organization members** uses the DEV tenant API. Select a tenant from `GET /tenant/`, add an existing user from `GET /users/` with `POST /tenant/{tenantId}/memberships/`, or create a user and membership together with `POST /tenant/{tenantId}/memberships/create-user/`.
+
+The People and Permissions screens use the following contract for department assignments and grants when the session supplies `workspace_access.version: 1`.
 
 - In `GET /users/me/` or the authenticated Django session user, supply `workspace_access` as defined in `src/shared/workspace-access.ts`. Roles select a dashboard. `permissions` and `manage_permissions` control which links and actions are available. An administrator or CEO maps to the `admin` dashboard.
 - `GET /organizations/{organizationId}/people/` returns the authorized roster, visible departments and teams, and assignable department IDs. Each member includes their organization and department grants and the grant codes the actor may change, as defined in `src/features/people/model.ts`.
@@ -85,13 +87,15 @@ The backend must authorize the actor, organization, target membership, scope and
 
 ## Finance API
 
-The bank account adapter implements list, retrieve, create, update and delete against `/finance/bank-accounts/`. The editable fields are `name`, `account_number` and `organization`. The organization picker loads `/organizations/`. The backend is responsible for organization scoping and finance permissions.
+Finance tables request one Django page at a time with the `page` parameter and use the API's `count`, `next`, `previous`, and `results` fields. Selectors and text search load the additional pages they need.
 
-The received and issued registers use `/finance/checks/` and `/finance/checks/{id}/` for list, detail, create, update and delete. The form sends `purpose`, `description`, `sayad_id`, `due_date`, `amount`, `drawer`, `payee`, `type`, and `status` as defined in the updated DEV schema. The `type` and `status` fields reference server IDs. The type's `received` or `issued` value selects the register.
+The bank account adapter uses `/finance/bank-accounts/` for list, detail, create, update and delete. The form sends `bank_name`, `branch_name`, `account_number`, `iban`, `tenant` and `account_type`. It loads tenants from `/tenant/` and account types from `/finance/accounts-types/`. **Bank accounts → Account types** manages those types by tenant.
 
-**Finance → Check setup** manages the records served by `/finance/checks-types/` and `/finance/checks-status/`. An empty installation needs at least one type and one status for each direction you intend to use. Check readers need access to both option lists. Banks and checks are independent records in the API.
+The received and issued registers use `/finance/checks/` and `/finance/checks/{id}/` for list, detail, create, update and delete. The registers send the selected `type` and `status` IDs and the inclusive `date_from` and `date_to` bounds as Gregorian ISO dates. The date pickers default to Solar Hijri and follow the calendar selected in Settings. The form sends `drawer` for received checks and `payee` for issued checks. The API accepts amounts from 1 through 999,999,999,999,999,999 as JSON integers in rials. The form converts toman entries to whole rials and preserves the integer through the request and response.
 
-The DEV API uses bearer tokens from `POST /login/`, `POST /refresh/` and `POST /logout/`, and exposes the signed-in profile at `/users/me/`. Tokens stay in memory, so a full page reload requires signing in again. Deployments that expose the existing Django session endpoints can opt into `VITE_API_MODE=django`.
+**Finance → Check management → Check setup** manages the records served by `/finance/checks-types/` and `/finance/checks-status/`. Create at least one type and one status for each tenant and direction that records checks. A check's type determines its register, and the form offers statuses from the same tenant and direction.
+
+The DEV API uses bearer tokens from `POST /login/`, `POST /refresh/` and `POST /logout/`, and exposes the signed-in profile at `/users/me/`. The frontend keeps the access token in memory and the refresh token in tab-scoped session storage. A reload uses the refresh token to restore the session. Deployments that expose the existing Django session endpoints can opt into `VITE_API_MODE=django`.
 
 ## Vite environments outside Compose
 

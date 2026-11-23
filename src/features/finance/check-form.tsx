@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Link, useParams } from 'react-router';
 import { z } from 'zod';
 import { amountInUnit, parseAmountInRials } from '../../shared/amount';
@@ -10,11 +10,18 @@ import { latinDigits } from '../../shared/digits';
 import { Editor, useFieldError } from '../../shared/editor';
 import { ApiError } from '../../shared/http';
 import { useLocale } from '../../shared/preferences';
-import { ErrorState, Field, Loading, PageHeader } from '../../shared/ui';
+import { ErrorState, Field, Loading, PageHeader, Tag } from '../../shared/ui';
 import { useWorkspaceAccess } from '../../shared/use-workspace-access';
+import { tenantsQuery } from '../organization/api';
 import { catalogQuery, checkKey, checkQuery, checksApi } from './api';
 import { checkAmountSchema, recordId, routeId, type Check, type CheckOption } from './model';
-import { checkOptionsPath, checksPath, isCheckDirection, type CheckDirection } from './routes';
+import {
+  checkOptionsPath,
+  checkParty,
+  checksPath,
+  isCheckDirection,
+  type CheckDirection,
+} from './routes';
 
 export function Component() {
   return <CheckRoute />;
@@ -77,31 +84,61 @@ function CheckData({
   const availableStatuses = (statuses.data ?? []).filter((option) => option.type === direction);
   const checkType = availableTypes.find((option) => option.id === check.data?.type);
   if (check.data && !checkType) return <ErrorState error={new ApiError('notFound', 404)} />;
-  if (details && check.data)
+  if (details && check.data && checkType)
     return (
       <CheckDetails
         check={check.data}
         direction={direction}
-        type={checkType?.name}
+        type={checkType.name}
         status={statuses.data?.find((option) => option.id === check.data?.status)?.name}
       />
     );
-  if (!availableTypes.length || !availableStatuses.length)
+  const editorTypes = checkType
+    ? availableTypes.filter((option) => option.tenant === checkType.tenant)
+    : availableTypes;
+  const statusTenants = new Set(availableStatuses.map((option) => option.tenant));
+  const readyTypes = editorTypes.filter((option) => statusTenants.has(option.tenant));
+  if (!readyTypes.length) {
+    const setupPath = (catalog: 'types' | 'statuses', counterparts: CheckOption[]) => {
+      const params = new URLSearchParams({ direction });
+      if (id !== undefined) params.set('checkId', String(id));
+      const tenants = new Set(counterparts.map((option) => option.tenant));
+      const tenant = checkType?.tenant ?? (tenants.size === 1 ? counterparts[0].tenant : undefined);
+      if (tenant !== undefined) params.set('tenant', String(tenant));
+      return `${checkOptionsPath}/${catalog}/new?${params}`;
+    };
     return (
-      <div className="panel state">
-        <h2>{t('checkOptions')}</h2>
-        <p>{t('missingCheckOptions')}</p>
-        <Link className="button primary" to={checkOptionsPath}>
-          {t('checkOptions')}
-        </Link>
-        <Link to={back}>{t('backToChecks')}</Link>
-      </div>
+      <>
+        <PageHeader
+          title={t(
+            check.data ? 'editCheck' : direction === 'received' ? 'addReceived' : 'addIssued',
+          )}
+          description={t('missingCheckOptions')}
+        />
+        <div className="panel state">
+          <h2>{t('checkOptions')}</h2>
+          <div className="button-group">
+            {!checkType && (!availableTypes.length || availableStatuses.length > 0) && (
+              <Link className="button primary" to={setupPath('types', availableStatuses)}>
+                {t('addCheckType')}
+              </Link>
+            )}
+            {(editorTypes.length > 0 || !availableStatuses.length) && (
+              <Link className="button primary" to={setupPath('statuses', editorTypes)}>
+                {t('addCheckStatus')}
+              </Link>
+            )}
+          </div>
+          <Link to={back}>{t('backToChecks')}</Link>
+        </div>
+      </>
     );
+  }
   return (
     <CheckEditor
       check={check.data}
       direction={direction}
-      types={availableTypes}
+      types={readyTypes}
       statuses={availableStatuses}
     />
   );
@@ -115,13 +152,14 @@ function CheckDetails({
 }: {
   check: Check;
   direction: CheckDirection;
-  type?: string;
+  type: string;
   status?: string;
 }) {
   const { t, date } = useLocale();
   const { can } = useWorkspaceAccess();
   const { formatAmount } = useAmounts();
   const back = checksPath(direction);
+  const party = checkParty(direction);
   return (
     <>
       <Link to={back} className="back-link">
@@ -161,25 +199,19 @@ function CheckDetails({
           <div>
             <dt>{t('checkType')}</dt>
             <dd>
-              <bdi>{type}</bdi>
+              <Tag tone="accent">{type}</Tag>
             </dd>
           </div>
           <div>
-            <dt>{t('drawer')}</dt>
+            <dt>{t(party)}</dt>
             <dd>
-              <bdi>{check.drawer || '—'}</bdi>
-            </dd>
-          </div>
-          <div>
-            <dt>{t('payee')}</dt>
-            <dd>
-              <bdi>{check.payee || '—'}</bdi>
+              <bdi>{check[party] || '—'}</bdi>
             </dd>
           </div>
           <div>
             <dt>{t('status')}</dt>
             <dd>
-              <bdi>{status ?? t('unknownCheckOption', { id: check.status })}</bdi>
+              <Tag>{status ?? t('unknownCheckOption', { id: check.status })}</Tag>
             </dd>
           </div>
           <div className="span-all">
@@ -191,18 +223,6 @@ function CheckDetails({
     </>
   );
 }
-
-type FormFields = {
-  purpose: string;
-  sayad_id: string;
-  amount: string;
-  due_date: string;
-  drawer: string;
-  payee: string;
-  type: string;
-  status: string;
-  description: string;
-};
 
 function CheckEditor({
   check,
@@ -217,60 +237,89 @@ function CheckEditor({
 }) {
   const {
     t,
+    number,
     preferences: { calendar, numbering },
   } = useLocale();
   const { unit } = useAmounts();
   const fieldError = useFieldError();
   const client = useQueryClient();
   const title = check ? 'editCheck' : direction === 'received' ? 'addReceived' : 'addIssued';
+  const party = checkParty(direction);
+  const multipleTenants = new Set(types.map((option) => option.tenant)).size > 1;
+  const tenants = useQuery({ ...tenantsQuery(), enabled: multipleTenants });
+  const tenantNames = new Map(tenants.data?.map(({ id, name }) => [id, name]));
+  const typeFor = (id: string) => types.find((option) => String(option.id) === id);
+  const statusesFor = (id: string) => {
+    const tenant = typeFor(id)?.tenant;
+    return statuses.filter((status) => status.tenant === tenant);
+  };
   const persianCalendar = calendar === 'persian';
   const dateExample = dateInputValue('2026-03-21', calendar, numbering);
   const selectOption = (options: CheckOption[]) =>
     z
       .string()
       .refine((value) => options.some(({ id }) => String(id) === value), 'chooseCheckOption');
-  const schema = z.object({
-    purpose: z.string().trim().min(1, 'requiredValue').max(255, 'tooLong'),
-    sayad_id: z.string().trim().min(1, 'requiredValue').max(100, 'tooLong').transform(latinDigits),
-    drawer: z.string().trim().max(255, 'tooLong'),
-    payee: z.string().trim().max(255, 'tooLong'),
-    description: z.string(),
-    type: selectOption(types),
-    status: selectOption(statuses),
-    amount: z.string().transform((value, ctx) => {
-      const amount = checkAmountSchema.safeParse(parseAmountInRials(value, unit));
-      if (amount.success) return amount.data;
-      ctx.addIssue({
-        code: 'custom',
-        message: unit === 'toman' ? 'invalidTomanAmount' : 'invalidRialAmount',
-      });
-      return z.NEVER;
-    }),
-    due_date: z.string().transform((value, ctx) => {
-      const date = toApiDate(value, calendar);
-      if (date !== null) return date;
-      ctx.addIssue({ code: 'custom', message: 'invalidDate' });
-      return z.NEVER;
-    }),
-  });
-  const form = useForm<FormFields>({
+  const schema = z
+    .object({
+      purpose: z.string().trim().min(1, 'requiredValue').max(255, 'tooLong'),
+      sayad_id: z
+        .string()
+        .trim()
+        .min(1, 'requiredValue')
+        .max(100, 'tooLong')
+        .transform(latinDigits),
+      drawer: z.string().trim().max(255, 'tooLong').optional(),
+      payee: z.string().trim().max(255, 'tooLong').optional(),
+      description: z.string(),
+      type: selectOption(types),
+      status: selectOption(statuses),
+      amount: z.string().transform((value, ctx) => {
+        const amount = checkAmountSchema.safeParse(parseAmountInRials(value, unit));
+        if (amount.success) return amount.data;
+        ctx.addIssue({
+          code: 'custom',
+          message: unit === 'toman' ? 'invalidTomanAmount' : 'invalidRialAmount',
+        });
+        return z.NEVER;
+      }),
+      due_date: z.string().transform((value, ctx) => {
+        const date = toApiDate(value, calendar);
+        if (date !== null) return date;
+        ctx.addIssue({ code: 'custom', message: 'invalidDate' });
+        return z.NEVER;
+      }),
+    })
+    .refine(({ type, status }) => statusesFor(type).some(({ id }) => String(id) === status), {
+      path: ['status'],
+      error: 'chooseCheckOption',
+    });
+  const initialType = String(check?.type ?? (types.length === 1 ? types[0].id : ''));
+  const initialStatuses = statusesFor(initialType);
+  const initialStatus =
+    initialStatuses.find((status) => status.id === check?.status)?.id ??
+    (initialStatuses.length === 1 ? initialStatuses[0].id : '');
+  const form = useForm({
     resolver: zodResolver(schema),
     defaultValues: {
       purpose: check?.purpose ?? '',
       sayad_id: check?.sayad_id ?? '',
       amount: check ? amountInUnit(check.amount, unit) : '',
       due_date: check ? dateInputValue(check.due_date, calendar, numbering) : '',
-      drawer: check?.drawer ?? '',
-      payee: check?.payee ?? '',
+      [party]: check?.[party] ?? '',
       description: check?.description ?? '',
-      type: String(check?.type ?? (types.length === 1 ? types[0].id : '')),
-      status: String(check?.status ?? (statuses.length === 1 ? statuses[0].id : '')),
+      type: initialType,
+      status: String(initialStatus),
     },
   });
   const {
     register,
+    control,
+    getValues,
+    setValue,
     formState: { errors },
   } = form;
+  const selectedType = useWatch({ control, name: 'type' });
+  const availableStatuses = statusesFor(selectedType);
   return (
     <Editor
       title={t(title)}
@@ -281,8 +330,7 @@ function CheckEditor({
         const saved = await checksApi.save(
           {
             ...values,
-            drawer: drawer || null,
-            payee: payee || null,
+            ...(party === 'drawer' ? { drawer: drawer || null } : { payee: payee || null }),
             type: Number(type),
             status: Number(status),
           },
@@ -308,7 +356,13 @@ function CheckEditor({
         error={fieldError(errors.amount)}
       >
         {(props) => (
-          <input {...props} {...register('amount')} dir="ltr" inputMode="decimal" required />
+          <input
+            {...props}
+            {...register('amount')}
+            dir="ltr"
+            inputMode={unit === 'toman' ? 'decimal' : 'numeric'}
+            required
+          />
         )}
       </Field>
       <Field
@@ -330,30 +384,52 @@ function CheckEditor({
           />
         )}
       </Field>
-      {(['drawer', 'payee'] as const).map((party) => (
-        <Field key={party} label={t(party)} error={fieldError(errors[party])}>
-          {(props) => <input {...props} {...register(party)} dir="auto" maxLength={255} />}
-        </Field>
-      ))}
-      {(
-        [
-          { key: 'type', label: 'checkType', options: types },
-          { key: 'status', label: 'status', options: statuses },
-        ] as const
-      ).map(({ key, label, options }) => (
-        <Field key={key} label={t(label)} required error={fieldError(errors[key])}>
-          {(props) => (
-            <select {...props} {...register(key)} required>
-              <option value="">{t('select')}</option>
-              {options.map(({ id, name }) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-      ))}
+      <Field label={t(party)} error={fieldError(errors[party])}>
+        {(props) => <input {...props} {...register(party)} dir="auto" maxLength={255} />}
+      </Field>
+      <Field label={t('checkType')} required error={fieldError(errors.type)}>
+        {(props) => (
+          <select
+            {...props}
+            {...register('type', {
+              onChange: (event) => {
+                const nextStatuses = statusesFor(event.target.value);
+                if (nextStatuses.some(({ id }) => String(id) === getValues('status'))) return;
+                setValue('status', nextStatuses.length === 1 ? String(nextStatuses[0].id) : '', {
+                  shouldDirty: true,
+                  shouldValidate: Boolean(errors.status),
+                });
+              },
+            })}
+            required
+          >
+            <option value="">{t('select')}</option>
+            {types.map(({ id, name, tenant }) => (
+              <option key={id} value={id}>
+                {multipleTenants ? `${name} (${tenantNames.get(tenant) ?? number(tenant)})` : name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label={t('status')} required error={fieldError(errors.status)}>
+        {(props) => (
+          <Controller
+            control={control}
+            name="status"
+            render={({ field }) => (
+              <select {...props} {...field} disabled={!selectedType} required>
+                <option value="">{t('select')}</option>
+                {availableStatuses.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
+          />
+        )}
+      </Field>
       <div className="span-all">
         <Field label={t('description')} error={fieldError(errors.description)}>
           {(props) => <textarea {...props} {...register('description')} dir="auto" rows={3} />}
